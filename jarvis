@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#020b14">
+<title>JARVIS</title>
+<style>
+:root{--c:#00e5ff;--bg:#020b14;--dim:#00e5ff55;}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--c);font-family:"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden}
+body{height:100dvh;display:flex;flex-direction:column;padding:14px;background:radial-gradient(circle at 50% 30%,#06263a 0%,#020b14 65%)}
+.grid{position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(#00e5ff10 1px,transparent 1px),linear-gradient(90deg,#00e5ff10 1px,transparent 1px);background-size:32px 32px}
+header{display:flex;justify-content:space-between;align-items:flex-start;z-index:1}
+h1{margin:0;font-size:20px;letter-spacing:6px;text-shadow:0 0 12px var(--c)}
+.relogio{text-align:right;font-size:12px;opacity:.85}
+.relogio b{display:block;font-size:20px;letter-spacing:2px}
+.reator{position:relative;width:min(52vw,220px);aspect-ratio:1;margin:10px auto 4px;cursor:pointer;z-index:1;flex-shrink:0}
+.anel{position:absolute;border-radius:50%;border:2px solid var(--c)}
+.a1{inset:0;border-style:dashed;opacity:.5;animation:gira 18s linear infinite}
+.a2{inset:12%;border-width:3px;border-color:var(--c) transparent var(--c) transparent;box-shadow:0 0 14px var(--dim);animation:gira 7s linear infinite reverse}
+.a3{inset:26%;border-style:dotted;animation:gira 10s linear infinite}
+.nucleo{position:absolute;inset:38%;border-radius:50%;background:radial-gradient(circle,#fff 0%,var(--c) 40%,#0077aa 100%);box-shadow:0 0 30px var(--c),0 0 70px var(--dim);animation:pulsa 3s ease-in-out infinite}
+.falando .nucleo{animation-duration:.5s}
+.falando .a2{animation-duration:1.5s}
+@keyframes gira{to{transform:rotate(360deg)}}
+@keyframes pulsa{50%{transform:scale(1.2);box-shadow:0 0 45px var(--c),0 0 100px var(--c)}}
+#status{text-align:center;font-size:13px;letter-spacing:4px;margin:4px 0 8px;z-index:1}
+#log{flex:1;min-height:0;overflow-y:auto;border:1px solid var(--dim);border-radius:12px;padding:10px;background:#00121f99;z-index:1;font-size:14px}
+.msg{margin:6px 0;line-height:1.4}
+.msg.voce{color:#9ff6ff}
+.msg.jarvis{color:#00ff9d}
+.msg.sys{color:#7aa;font-size:12px}
+form{display:flex;gap:8px;margin-top:10px;z-index:1}
+input[type=text]{flex:1;min-width:0;background:#00121f;border:1px solid var(--c);color:#fff;border-radius:10px;padding:12px;font-size:16px}
+button{background:#00e5ff22;color:var(--c);border:1px solid var(--c);border-radius:10px;padding:12px 14px;font-size:15px}
+button:disabled{opacity:.35}
+.mic{width:100%;margin-top:8px;z-index:1}
+details{margin-top:8px;z-index:1;font-size:14px}
+summary{cursor:pointer;padding:6px 0}
+.cfg{display:grid;gap:10px;padding:10px;border:1px solid var(--dim);border-radius:10px;background:#00121f99}
+.cfg label{display:grid;gap:4px;font-size:13px}
+select{background:#00121f;color:var(--c);border:1px solid var(--c);border-radius:8px;padding:10px;font-size:15px}
+input[type=range]{width:100%}
+</style>
+</head>
+<body>
+<div class="grid"></div>
+
+<header>
+  <h1>J.A.R.V.I.S</h1>
+  <div class="relogio"><b id="hora">--:--:--</b><span id="data"></span></div>
+</header>
+
+<div class="reator" id="reator" title="Toque para ativar">
+  <div class="anel a1"></div><div class="anel a2"></div><div class="anel a3"></div>
+  <div class="nucleo"></div>
+</div>
+<div id="status">TOQUE NO NÚCLEO PARA ATIVAR</div>
+
+<div id="log"></div>
+
+<form id="form">
+  <input type="text" id="texto" placeholder="Digite um comando..." autocomplete="off">
+  <button type="submit">Enviar</button>
+</form>
+<button class="mic" disabled>🎤 Comando por voz (chega na Etapa 3)</button>
+
+<details>
+  <summary>⚙ Configurações de voz</summary>
+  <div class="cfg">
+    <label>Voz
+      <select id="voz"></select>
+    </label>
+    <label>Tom (menor = mais grave): <span id="tomv"></span>
+      <input type="range" id="tom" min="0.1" max="2" step="0.05" value="0.7">
+    </label>
+    <label>Velocidade: <span id="velv"></span>
+      <input type="range" id="vel" min="0.5" max="1.5" step="0.05" value="0.95">
+    </label>
+    <button type="button" id="testar">Testar voz</button>
+  </div>
+</details>
+
+<script>
+const $ = id => document.getElementById(id);
+const reator = $('reator'), statusEl = $('status'), logEl = $('log');
+let vozes = [];
+
+function guardar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function ler(k, padrao) {
+  try { const v = localStorage.getItem(k); return v === null ? padrao : v; }
+  catch (e) { return padrao; }
+}
+
+function escrever(quem, texto) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + quem;
+  const prefixo = quem === 'jarvis' ? 'JARVIS ▸ ' : quem === 'voce' ? 'VOCÊ ▸ ' : '';
+  d.textContent = prefixo + texto;
+  logEl.appendChild(d);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+/* ---------- Relógio ---------- */
+function atualizarRelogio() {
+  const agora = new Date();
+  $('hora').textContent = agora.toLocaleTimeString('pt-BR');
+  $('data').textContent = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+setInterval(atualizarRelogio, 1000);
+atualizarRelogio();
+
+/* ---------- Voz ---------- */
+function carregarVozes() {
+  vozes = speechSynthesis.getVoices().filter(v =>
+    v.lang.toLowerCase().replace('_', '-').startsWith('pt'));
+  const sel = $('voz');
+  const salva = ler('voz', '');
+  sel.innerHTML = '';
+  vozes.forEach(v => {
+    const o = document.createElement('option');
+    o.value = v.name;
+    o.textContent = v.name + ' (' + v.lang + ')';
+    sel.appendChild(o);
+  });
+  if (vozes.length === 0) return;
+  const brasil = vozes.find(v => v.lang.toLowerCase().replace('_', '-') === 'pt-br');
+  if (salva && vozes.some(v => v.name === salva)) sel.value = salva;
+  else if (brasil) sel.value = brasil.name;
+}
+speechSynthesis.onvoiceschanged = carregarVozes;
+carregarVozes();
+
+function falar(texto) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(texto);
+  const v = vozes.find(x => x.name === $('voz').value);
+  if (v) { u.voice = v; u.lang = v.lang.replace('_', '-'); }
+  else { u.lang = 'pt-BR'; }
+  u.pitch = parseFloat($('tom').value);
+  u.rate = parseFloat($('vel').value);
+  u.onstart = () => { reator.classList.add('falando'); statusEl.textContent = 'FALANDO...'; };
+  const fim = () => { reator.classList.remove('falando'); statusEl.textContent = 'SISTEMAS ONLINE'; };
+  u.onend = fim;
+  u.onerror = fim;
+  speechSynthesis.speak(u);
+}
+
+function saudacao() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+}
+
+/* ---------- Configurações ---------- */
+function iniciarConfig() {
+  $('tom').value = ler('tom', '0.7');
+  $('vel').value = ler('vel', '0.95');
+  const atualizar = () => {
+    $('tomv').textContent = $('tom').value;
+    $('velv').textContent = $('vel').value;
+  };
+  atualizar();
+  $('tom').oninput = () => { guardar('tom', $('tom').value); atualizar(); };
+  $('vel').oninput = () => { guardar('vel', $('vel').value); atualizar(); };
+  $('voz').onchange = () => guardar('voz', $('voz').value);
+  $('testar').onclick = () => falar('Teste de voz. Eu sou o Jarvis.');
+}
+iniciarConfig();
+
+/* ---------- Ações ---------- */
+reator.onclick = () => {
+  const msg = saudacao() + '. Sistemas online. Eu sou o Jarvis, estou à disposição.';
+  escrever('jarvis', msg);
+  falar(msg);
+};
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const t = $('texto').value.trim();
+  if (!t) return;
+  escrever('voce', t);
+  const resp = 'Recebi o seu comando, mas ainda não sei interpretá-lo. Isso será feito na Etapa 4.';
+  escrever('jarvis', resp);
+  falar(resp);
+  $('texto').value = '';
+};
+
+escrever('sys', 'Etapa 1: interface e voz. Reconhecimento de voz e comandos ainda NÃO estão implementados.');
+</script>
+</body>
+  </html>
